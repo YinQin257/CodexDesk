@@ -1,0 +1,27 @@
+# Local accounts, credentials and personal notes
+Data/
+Profiles/
+.codex/
+*.txt
+*.json
+*.sqlite*
+*.db
+*.lock
+*.log
+.env*
+*.pfx
+*.key
+*.pem
+
+# Compiled output and local build files
+*.exe
+*.msi
+*.wixobj
+*.wixpdb
+*.pdb
+*.zip
+bin/
+obj/
+.vs/
+Thumbs.db
+desktop.ini
