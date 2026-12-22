@@ -1,14 +1,20 @@
-# Codex Desk 1.1.0
+# Codex Desk 1.2.0
 
 Windows 上的第三方 Codex 桌面账号管理器。集中查看各账号的剩余额度和重置时间，记录订阅日期，并在切换账号时保留本地会话目录。
 
-[下载 Windows 安装包](https://github.com/YinQin257/CodexDesk/releases/download/v1.1.0/CodexDesk-1.1.0.msi) · [查看发布记录](https://github.com/YinQin257/CodexDesk/releases)
+[最新公开版](https://github.com/YinQin257/CodexDesk/releases/latest) · [查看发布记录](https://github.com/YinQin257/CodexDesk/releases)
+
+## 托盘与更新
+
+关闭主窗口会收起到系统托盘。双击图标或再次启动即可恢复。右键菜单可刷新额度、检查更新或退出程序。
+
+启动时及每 12 小时检查 GitHub 最新正式版，也可点击顶部版本号检查。安装版经确认后下载 MSI 并核对 GitHub 提供的 SHA-256，再启动 Windows Installer。升级后从开始菜单重新打开。便携版提供发布页链接。
 
 ![Codex Desk 主窗口，使用模拟账号](Packaging/Preview.png)
 
 ## Windows 安装版
 
-双击 CodexDesk-1.1.0.msi，按提示为当前用户安装。请先关闭便携版管理器，再从开始菜单打开 Codex Desk。安装版与便携版不能同时打开。需要 Windows 10/11、.NET Framework 4.8 和单独安装的 Codex 桌面应用。
+双击 CodexDesk-1.2.0.msi，按提示为当前用户安装。请先从托盘退出便携版管理器，再从开始菜单打开 Codex Desk。安装版与便携版不能同时打开。需要 Windows 10/11、.NET Framework 4.8 和单独安装的 Codex 桌面应用。
 
 首次打开选择“是”，选中原便携版目录里的 Data 文件夹。程序只复制配置名称、缓存邮箱、备注、移除标记和手填日期。资料保存在 %LOCALAPPDATA%\CodexDesk\Profiles，后续编辑不会写回便携目录。若选择“否”，程序仅初始化本机资料。同一台电脑的登录状态和活动账号仍由两个版本共用。换电脑需要重新授权。
 

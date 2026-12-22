@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" UpgradeCode="42597563-5299-4B17-BBBC-B51F63B4F30E"
-           Name="Codex Desk" Manufacturer="Codex Desk" Language="2052" Codepage="936" Version="1.1.0">
+           Name="Codex Desk" Manufacturer="Codex Desk" Language="2052" Codepage="936" Version="1.2.0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" SummaryCodepage="936"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 Codex Desk。"/>
     <MediaTemplate EmbedCab="yes"/>
@@ -39,7 +39,7 @@
       <Dialog Id="DeskWelcome" Width="335" Height="173" Title="安装 Codex Desk">
         <Control Id="Icon" Type="Icon" IconSize="48" X="14" Y="13" Width="47" Height="48" Text="Logo"/>
         <Control Id="Title" Type="Text" X="66" Y="18" Width="250" Height="22" Text="{\Heading}Codex Desk"/>
-        <Control Id="Caption" Type="Text" X="66" Y="43" Width="250" Height="19" Text="账号切换与额度管理  ·  1.1.0"/>
+        <Control Id="Caption" Type="Text" X="66" Y="43" Width="250" Height="19" Text="账号切换与额度管理  ·  1.2.0"/>
         <Control Id="Info" Type="Text" X="20" Y="77" Width="295" Height="45" Text="仅为当前用户安装。安装完成后，从开始菜单打开 Codex Desk。首次启动时可选择便携版 Data 文件夹，复制已有资料。"/>
         <Control Id="Line" Type="Line" X="0" Y="128" Width="335" Height="1"/>
         <Control Id="Install" Type="PushButton" X="174" Y="139" Width="67" Height="22" Default="yes" Text="安装">
@@ -64,4 +64,3 @@
     </UI>
   </Product>
 </Wix>
-

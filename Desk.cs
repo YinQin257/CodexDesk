@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 [assembly:System.Reflection.AssemblyTitle("Codex Desk")]
 [assembly:System.Reflection.AssemblyProduct("Codex Desk")]
-[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
 
 partial class Desk : Form {
     static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexDesk");
@@ -442,7 +442,7 @@ partial class Desk : Form {
         Shown+=delegate {if(!previewMode) RefreshAll();};
         Controls.Add(cancelLogin);
         cancelLogin.Click+=delegate {if(cancel!=null) cancel.TrySetResult(true);};
-        FormClosing+=delegate {if(cancel!=null) cancel.TrySetResult(true);};
+        if(!previewMode && Environment.GetCommandLineArgs().Length==1) InitTray();
     }
     void AddRow(string id,string label) {
         var row=table.Rows[table.Rows.Add(label,"—","—","—","—","待查询")];
@@ -651,6 +651,7 @@ partial class Desk : Form {
     }
     [STAThread] static int Main(string[] args) {
         try {
+            if(args.Length==1 && args[0]=="--tray-test") return TrayTest();
             if(args.Length==1 && args[0]=="--preview") return Preview();
             if(args.Length==1 && args[0]=="--date-test") {
                 root=Path.Combine(Path.GetTempPath(),"CodexDeskTest",Guid.NewGuid().ToString("N"));
@@ -777,7 +778,10 @@ partial class Desk : Form {
             Directory.CreateDirectory(root);
             FileStream instanceLock;
             try {instanceLock=new FileStream(Path.Combine(root,"shared.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
-            catch(IOException){MessageBox.Show("无法打开本机资料。请先关闭已运行的便携版或安装版 Codex Desk。");return 1;}
+            catch(IOException){
+                try {using(var signal=System.Threading.EventWaitHandle.OpenExisting(ShowEvent)){signal.Set();return 0;}}
+                catch(System.Threading.WaitHandleCannotBeOpenedException){MessageBox.Show("请先关闭其他版本的 Codex Desk。");return 1;}
+            }
             using(var guard=instanceLock) {
             Recover();
 #if INSTALLED
