@@ -9,6 +9,6 @@ $compiler="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if($LASTEXITCODE){throw 'C# compile failed'}
 & "$WixBin\candle.exe" -nologo "-dStage=$stage" -out "$stage\Setup.wixobj" Setup.wxs
 if($LASTEXITCODE){throw 'WiX compile failed'}
-& "$WixBin\light.exe" -nologo -sval -spdb -out ..\CodexDesk-1.2.0.msi "$stage\Setup.wixobj"
+& "$WixBin\light.exe" -nologo -sval -spdb -out ..\CodexDesk-1.2.1.msi "$stage\Setup.wixobj"
 if($LASTEXITCODE){throw 'WiX link failed'}
 Write-Output $stage

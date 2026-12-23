@@ -78,7 +78,7 @@ partial class Desk {
         table.ColumnHeadersHeight=40;table.RowTemplate.Height=80;table.AllowUserToResizeRows=false;
         table.DefaultCellStyle.SelectionBackColor=Hex("E7F5F1");table.DefaultCellStyle.SelectionForeColor=ink;
         table.CellPainting+=DrawCell;
-        table.SelectionChanged+=delegate{UpdateDashboard();};
+        table.CurrentCellChanged+=delegate{UpdateDashboard();};
         table.CellMouseEnter+=(s,e)=>{table.Cursor=e.RowIndex>=0 && e.ColumnIndex>=6?Cursors.Hand:Cursors.Default;};
         table.CellToolTipTextNeeded+=(s,e)=>{
             if(e.RowIndex<0 || e.ColumnIndex<0)return;
@@ -97,7 +97,7 @@ partial class Desk {
         more=Command(actions,"更多  ▾",()=>menu.Show(more,new Point(0,0),ToolStripDropDownDirection.AboveRight),800,18,84);
         login=Command(actions,"登录 / 续期",()=>Auth("login"),896,18,118);
         change=Command(actions,"切换桌面账号",SwitchDesktop,1026,18,144,true);
-        actions.EnabledChanged+=delegate{refresh.Enabled=add.Enabled=actions.Enabled;UpdateDashboard();};
+        actions.EnabledChanged+=delegate{refresh.Enabled=actions.Enabled;add.Enabled=actions.Enabled;UpdateDashboard();};
         Resize+=delegate{selection.Width=Math.Max(200,actions.Width-469);};
         FormClosed+=delegate{menu.Dispose();};
     }
@@ -108,11 +108,12 @@ partial class Desk {
         bool active=row!=null && (string)row.Tag==activeId;
         selection.Text=row==null?"请选择账号":"已选    "+Convert.ToString(row.Cells[0].Tag);
         change.Text=active?"使用中":"切换桌面账号";
-        change.Enabled=row!=null && !active;
+        change.Enabled=row!=null && !active && switchId==null && authId!=Selected;
         change.BackColor=active?Hex("E2EEEB"):green;
         change.FlatAppearance.BorderColor=change.BackColor;
-        login.Enabled=more.Enabled=row!=null && !active && (string)row.Tag!="default";
-        summary.Invalidate();table.Invalidate();
+        more.Enabled=row!=null && !active && Selected!="default" && !Busy(Selected);
+        login.Enabled=more.Enabled && authId==null;
+        summary.Invalidate();
     }
     static string Value(DataGridViewRow row,int i){return row==null?"—":Convert.ToString(row.Cells[i].Value)??"";}
     static string Plan(string plan){return String.IsNullOrEmpty(plan)?"—":char.ToUpperInvariant(plan[0])+plan.Substring(1);}
@@ -246,4 +247,3 @@ partial class Desk {
         return 0;
     }
 }
-

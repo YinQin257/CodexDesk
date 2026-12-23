@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 [assembly:System.Reflection.AssemblyTitle("Codex Desk")]
 [assembly:System.Reflection.AssemblyProduct("Codex Desk")]
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
 
 partial class Desk : Form {
     static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexDesk");
@@ -216,7 +216,7 @@ partial class Desk : Form {
         }
         throw new Exception("未找到 Microsoft Edge，已停止登录。");
     }
-    Button cancelLogin=new Button{Text="取消登录",Visible=false,Bounds=new Rectangle(912,26,120,38)};
+    Button cancelLogin=new Button{Text="取消登录",Visible=false,Bounds=new Rectangle(737,19,150,38),Anchor=AnchorStyles.Top|AnchorStyles.Right};
     TaskCompletionSource<bool> cancel;
     static async Task<bool> WaitLogin(Process p,string loginId) {
         var json=new JavaScriptSerializer();
@@ -237,50 +237,53 @@ partial class Desk : Form {
         cancel=new TaskCompletionSource<bool>();
         cancelLogin.Visible=true;
         cancelLogin.BringToFront();
-        using(var p=Process.Start(StartInfo(id,"app-server",true))) {
-            p.BeginErrorReadLine();
-            try {
-                var start=BeginLogin(p);
-                var ready=await Task.WhenAny(start,cancel.Task,Task.Delay(20000));
-                if(ready==cancel.Task) return null;
-                if(ready!=start) throw new Exception("启动授权超时");
-                var result=await start;
-                string key=(string)Get(result,"loginId");
-                if(string.IsNullOrEmpty(key)) throw new Exception("未获取到登录编号");
-                using(var browser=Process.Start(LoginBrowser((string)Get(result,"authUrl"),normal))) {}
-                hint.Text=normal?"请核对默认浏览器中的账号，再确认授权。":"请在 Edge InPrivate 窗口中完成授权。";
-                var done=WaitLogin(p,key);
-                var winner=await Task.WhenAny(done,cancel.Task,Task.Delay(TimeSpan.FromMinutes(10)));
-                if(winner!=done) {
-                    await p.StandardInput.WriteLineAsync(new JavaScriptSerializer().Serialize(new {id=3,method="account/login/cancel",@params=new {loginId=key}}));
-                    await Task.WhenAny(done,Task.Delay(500));
-                    if(winner==cancel.Task) return null;
-                    throw new Exception("登录超时，请关闭授权页面后重试。");
-                }
-                if(!await done) throw new Exception("未完成登录，请关闭授权页面后重试。");
-                if(cancel.Task.IsCompleted || IsDisposed) return null;
-                cancelLogin.Visible=false;
-                hint.Text="登录成功，正在核对邮箱…";
-                try {
-                    var read=Rpc(p,3,"account/read",new {refreshToken=false});
-                    if(await Task.WhenAny(read,Task.Delay(6000))!=read) return "";
-                    return Convert.ToString(Get(Get(await read,"account") as Map,"email"))??"";
-                } catch {return "";}
-            } finally {
-                try {p.StandardInput.Close(); if(!p.WaitForExit(800)) p.Kill();} catch {}
-            }
+        using(var p=await Task.Run(()=>Process.Start(StartInfo(id,"app-server",true)))) {
+            try {return await LoginFlow(p,normal).ConfigureAwait(false);}
+            finally {StopLoginServer(p);}
         }
+    }
+    async Task<string> LoginFlow(Process p,bool normal) {
+        p.BeginErrorReadLine();
+        if(cancel.Task.IsCompleted || IsDisposed)return null;
+        var start=BeginLogin(p);
+        var ready=await Task.WhenAny(start,cancel.Task,Task.Delay(20000));
+        if(ready==cancel.Task) return null;
+        if(ready!=start) throw new Exception("启动授权超时");
+        var result=await start;
+        string key=(string)Get(result,"loginId");
+        if(string.IsNullOrEmpty(key)) throw new Exception("未获取到登录编号");
+        using(var browser=await Task.Run(()=>Process.Start(LoginBrowser((string)Get(result,"authUrl"),normal)))) {}
+        if(IsDisposed || cancel.Task.IsCompleted)return null;
+        hint.Text=normal?"请核对默认浏览器中的账号，再确认授权。":"请在 Edge InPrivate 窗口中完成授权。";
+        var done=WaitLogin(p,key);
+        var winner=await Task.WhenAny(done,cancel.Task,Task.Delay(TimeSpan.FromMinutes(10)));
+        if(winner!=done) {
+            await p.StandardInput.WriteLineAsync(new JavaScriptSerializer().Serialize(new {id=3,method="account/login/cancel",@params=new {loginId=key}}));
+            await Task.WhenAny(done,Task.Delay(500));
+            if(winner==cancel.Task) return null;
+            throw new Exception("登录超时，请关闭授权页面后重试。");
+        }
+        if(!await done) throw new Exception("未完成登录，请关闭授权页面后重试。");
+        if(cancel.Task.IsCompleted || IsDisposed) return null;
+        cancelLogin.Visible=false;
+        hint.Text="登录成功，正在核对邮箱…";
+        try {
+            var read=Rpc(p,3,"account/read",new {refreshToken=false});
+            if(await Task.WhenAny(read,Task.Delay(6000))!=read) return "";
+            return Convert.ToString(Get(Get(await read,"account") as Map,"email"))??"";
+        } catch {return "";}
     }
     static async Task<Map> BeginLogin(Process p) {
         await Initialize(p);
         return await Rpc(p,2,"account/login/start",new {type="chatgpt"});
     }
-    static async Task Read(Process p,Status s) {
+    static async Task Read(Process p,Status s,bool identityOnly) {
         await Initialize(p);
         var a=Get(await Rpc(p,2,"account/read",new {refreshToken=false}),"account") as Map;
         if(a==null) return;
         s.name=Convert.ToString(Get(a,"email")??Get(a,"type")??"已登录");
         s.plan=Convert.ToString(Get(a,"planType")??"—");
+        if(identityOnly)return;
         if(Convert.ToString(Get(a,"type"))=="apiKey"){ s.note="API 密钥无此额度"; return; }
         var result=await Rpc(p,3,"account/rateLimits/read",null);
         var quota=Get(result,"rateLimits") as Map;
@@ -288,19 +291,23 @@ partial class Desk : Form {
         s.second=WindowText(Get(quota,"secondary") as Map);
         s.note=DateTime.Now.ToString("HH:mm")+" 已更新";
     }
-    static async Task<Status> Query(string id) {
+    static void StopLoginServer(Process p) {
+        try {p.StandardInput.Close();} catch {}
+        try {if(!p.WaitForExit(800))p.Kill();} catch {}
+    }
+    static async Task<Status> Query(string id,System.Threading.CancellationToken token=default(System.Threading.CancellationToken),bool identityOnly=false) {
         var s=new Status();
         s.name="未知";
         try {
             using(var p=Process.Start(StartInfo(id,"app-server",true))) {
                 p.BeginErrorReadLine();
                 try {
-                    var task=Read(p,s);
-                    if(await Task.WhenAny(task,Task.Delay(25000))!=task) throw new Exception("查询超时");
+                    var task=Read(p,s,identityOnly);
+                    if(await Task.WhenAny(task,Task.Delay(identityOnly?4000:25000,token))!=task) throw new Exception("查询超时");
                     await task;
                     if(s.name=="未知") s.name="未登录";
                 } finally {
-                    try {p.StandardInput.Close(); if(!p.WaitForExit(800)) p.Kill();} catch {}
+                    StopLoginServer(p);
                 }
             }
         } catch(Exception ex) {s.note=ex.GetType()==typeof(Exception)?ex.Message:"无法读取，请检查 CLI";}
@@ -321,12 +328,26 @@ partial class Desk : Form {
         int days=(date-DateTime.Today).Days;
         return fields[0]+" · "+(days<0?"待核对":days==0?"今天":days+" 天后")+"\n"+fields[1];
     }
+    readonly Dictionary<string,Form> editors=new Dictionary<string,Form>();
+    void ShowEditor(Form editor,string key) {
+        Form existing;
+        if(editors.TryGetValue(key,out existing)){
+            editor.Dispose();existing.Show();existing.Activate();return;
+        }
+        editors.Add(key,editor);
+        editor.FormClosed+=delegate{editors.Remove(key);};
+        editor.StartPosition=FormStartPosition.Manual;
+        editor.Location=new Point(Left+Math.Max(0,(Width-editor.Width)/2),Top+Math.Max(0,(Height-editor.Height)/2));
+        StyleDialog(editor);
+        if(editor.CancelButton!=null)((Button)editor.CancelButton).Click+=delegate{editor.Close();};
+        editor.Show(this);
+    }
     void EditDate(DataGridViewRow row,string loggedIn=null,bool normal=false,bool opened=true) {
         string email=loggedIn??Convert.ToString(row.Cells[1].Value);
         if(loggedIn==null) normal=normalLogin.Checked;
         if(!email.Contains("@")) throw new Exception("请先登录并刷新账号。");
         string path=DatePath(email);
-        using(var f=new Form{Text=loggedIn==null?"Plus 订阅日期":"登录成功 · 请填写 Plus 到期日期",ClientSize=new Size(515,260),StartPosition=FormStartPosition.CenterParent,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}) {
+        var f=new Form{Text=loggedIn==null?"Plus 订阅日期":"登录成功 · 请填写 Plus 到期日期",ClientSize=new Size(515,260),StartPosition=FormStartPosition.CenterParent,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}; {
             var kind=new ComboBox{Bounds=new Rectangle(20,117,110,32),DropDownStyle=ComboBoxStyle.DropDownList};
             kind.Items.AddRange(new object[]{"续费","到期"}); kind.SelectedIndex=1;
             var picker=new DateTimePicker{Bounds=new Rectangle(145,117,190,32),Format=DateTimePickerFormat.Custom,CustomFormat="yyyy-MM-dd",ShowCheckBox=true,Checked=false};
@@ -339,16 +360,22 @@ partial class Desk : Form {
             site.Click+=delegate {if(!OpenBilling(normal)) MessageBox.Show(f,"请在 ChatGPT 中打开设置 → 账单。");};
             var skip=new Button{Text="稍后填写",Bounds=new Rectangle(267,200,105,36),DialogResult=DialogResult.Cancel};
             var save=new Button{Text="保存",Bounds=new Rectangle(385,200,105,36)};
-            save.Click+=delegate {if(picker.Checked) f.DialogResult=DialogResult.OK;else MessageBox.Show(f,"请先勾选并填写日期。");};
+            var clear=new Button{Text="清除",Visible=File.Exists(path),Bounds=new Rectangle(160,200,95,36)};
             f.CancelButton=skip;
             f.Controls.AddRange(new Control[]{new Label{Text=email+"\n"+(opened?"请核对网页账号，在设置 → 账单查看日期。":"未能打开账单页，请点下方按钮重试。")+"\n若网页显示下次扣费日，请选择“续费”。",Bounds=new Rectangle(20,16,475,94)},kind,picker,site,skip,save,
-                new Button{Text="清除",Visible=File.Exists(path),Bounds=new Rectangle(160,200,95,36),DialogResult=DialogResult.No}});
-            StyleDialog(f);
-            var result=f.ShowDialog(this);
-            if(result==DialogResult.OK) File.WriteAllLines(path,new[]{kind.Text,picker.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)});
-            if(result==DialogResult.No) File.Delete(path);
-            row.Cells[6].Value=DateText(email);
-            UpdateDashboard();
+                clear});
+            Action<bool> commit=erase=>{
+                try{
+                    if(erase) File.Delete(path);
+                    else File.WriteAllLines(path,new[]{kind.Text,picker.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)});
+                    foreach(DataGridViewRow item in table.Rows)
+                        if(string.Equals(Value(item,1),email,StringComparison.OrdinalIgnoreCase))item.Cells[6].Value=DateText(email);
+                    UpdateDashboard();f.Close();
+                }catch(Exception ex){MessageBox.Show(f,ex.Message);}
+            };
+            save.Click+=delegate {if(picker.Checked)commit(false);else MessageBox.Show(f,"请先勾选并填写日期。");};
+            clear.Click+=delegate{commit(true);};
+            ShowEditor(f,path);
         }
     }
     static string NotePath(string id) {
@@ -380,18 +407,17 @@ partial class Desk : Form {
         ShowNote(row,value);
     }
     void EditNote(DataGridViewRow row) {
-        using(var f=new Form{Text="编辑备注 · "+row.Cells[0].Tag,ClientSize=new Size(470,290),Font=Font,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}) {
+        var f=new Form{Text="编辑备注 · "+row.Cells[0].Tag,ClientSize=new Size(470,290),Font=Font,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}; {
             var box=new TextBox{Bounds=new Rectangle(18,50,434,168),Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,MaxLength=2000,Text=ReadNote((string)row.Tag)};
             var save=new Button{Text="保存",Bounds=new Rectangle(352,236,100,36)};
             var cancelButton=new Button{Text="取消",Bounds=new Rectangle(243,236,96,36),DialogResult=DialogResult.Cancel};
             f.Controls.AddRange(new Control[]{new Label{Text="留空保存可清除备注。备注以明文保存在资料目录。",Bounds=new Rectangle(18,14,440,32)},box,save,cancelButton});
             f.CancelButton=cancelButton;
             save.Click+=delegate {
-                try {SaveNote(row,box.Text);f.DialogResult=DialogResult.OK;}
+                try {if(row.DataGridView==table)SaveNote(row,box.Text);f.Close();}
                 catch(Exception ex){MessageBox.Show(f,"备注保存失败，请重试。\n"+ex.Message);}
             };
-            StyleDialog(f);
-            f.ShowDialog(this);
+            ShowEditor(f,NotePath((string)row.Tag));
         }
     }
     DataGridView table=new SmoothGrid();
@@ -425,7 +451,7 @@ partial class Desk : Form {
         table.Columns[6].DisplayIndex=6;
         table.Columns[5].DisplayIndex=7;
         table.CellClick+=(sender,e)=>{
-            if(e.RowIndex<0 || !actions.Enabled) return;
+            if(e.RowIndex<0) return;
             try {
                 if(e.ColumnIndex==6) EditDate(table.Rows[e.RowIndex]);
                 if(e.ColumnIndex==table.Columns["memo"].Index) EditNote(table.Rows[e.RowIndex]);
@@ -440,7 +466,7 @@ partial class Desk : Form {
         }
         Mark();
         Shown+=delegate {if(!previewMode) RefreshAll();};
-        Controls.Add(cancelLogin);
+        top.Controls.Add(cancelLogin);
         cancelLogin.Click+=delegate {if(cancel!=null) cancel.TrySetResult(true);};
         if(!previewMode && Environment.GetCommandLineArgs().Length==1) InitTray();
     }
@@ -464,28 +490,65 @@ partial class Desk : Form {
         }
         UpdateDashboard();
     }
-    async void RefreshAll() {
-        actions.Enabled=false;
-        hint.Text="正在刷新额度…";
+    sealed class Lookup {
+        internal readonly System.Threading.CancellationTokenSource stop=new System.Threading.CancellationTokenSource();
+        internal Task done;
+    }
+    readonly Dictionary<string,Lookup> lookups=new Dictionary<string,Lookup>();
+    readonly System.Threading.SemaphoreSlim slots=new System.Threading.SemaphoreSlim(3);
+    Func<string,System.Threading.CancellationToken,Task<Status>> fetch=(id,token)=>Query(id,token);
+    string authId,switchId;
+    bool Busy(string id){return id==authId || (switchId!=null && (id==switchId || id==activeId));}
+    Task StopLookup(string id) {
+        Lookup work;
+        if(!lookups.TryGetValue(id,out work))return Task.FromResult(0);
+        work.stop.Cancel();
+        return work.done;
+    }
+    void RefreshAll() {
+        if(installing || IsDisposed)return;
+        var rows=table.Rows.Cast<DataGridViewRow>().OrderByDescending(r=>r==currentRow).ToArray();
+        foreach(var row in rows)QueueLookup(row);
+    }
+    void QueueLookup(DataGridViewRow row) {
+        string id=(string)row.Tag;
+        if(Busy(id) || lookups.ContainsKey(id) || row.DataGridView!=table)return;
+        var work=new Lookup();
+        lookups.Add(id,work);
+        work.done=RefreshRow(row,id,work);
+    }
+    async Task RefreshRow(DataGridViewRow row,string id,Lookup work) {
+        var token=work.stop.Token;
+        object previous=row.Cells[5].Value;
         try {
-            foreach(DataGridViewRow row in table.Rows) {
+            refresh.Text="刷新中…";
+            row.Cells[5].Value="排队中…";
+            await slots.WaitAsync(token);
+            Status s;
+            try {
+                token.ThrowIfCancellationRequested();
                 row.Cells[5].Value="查询中…";
-                string id=(string)row.Tag;
-                var s=await Task.Run(()=>Query(id));
-                if(IsDisposed) return;
-                row.Cells[1].Tag=s.name;
-                RememberEmail(id,s.name);
-                string cached=CachedEmail(id);
-                if(s.name=="未登录") s.note=id=="default"?"请登录桌面版":"请重新登录";
-                row.Cells[1].Value=(s.name=="未知" || s.name=="未登录") && cached!=""?cached:s.name;
-                row.Cells[2].Value=s.plan;
-                row.Cells[3].Value=s.first; row.Cells[4].Value=s.second; row.Cells[5].Value=s.note;
-                row.Cells[6].Value=DateText(Convert.ToString(row.Cells[1].Value));
-                UpdateDashboard();
-            }
-            Mark();
-        } catch(Exception e) {if(!IsDisposed) MessageBox.Show(this,e.Message,"刷新资料失败");}
-        finally {actions.Enabled=true;}
+                s=await Task.Run(()=>fetch(id,token),token);
+            } finally {slots.Release();}
+            token.ThrowIfCancellationRequested();
+            if(IsDisposed || row.DataGridView!=table)return;
+            row.Cells[1].Tag=s.name;
+            RememberEmail(id,s.name);
+            string cached=CachedEmail(id);
+            if(s.name=="未登录")s.note=id=="default"?"请登录桌面版":"请重新登录";
+            row.Cells[1].Value=(s.name=="未知" || s.name=="未登录") && cached!=""?cached:s.name;
+            row.Cells[2].Value=s.plan;
+            row.Cells[3].Value=s.first;row.Cells[4].Value=s.second;row.Cells[5].Value=s.note;
+            row.Cells[6].Value=DateText(Convert.ToString(row.Cells[1].Value));
+            if(row==currentRow)summary.Invalidate();
+        } catch(OperationCanceledException) {
+            if(!IsDisposed && row.DataGridView==table)row.Cells[5].Value=previous;
+        } catch(Exception) {
+            if(!IsDisposed && row.DataGridView==table)row.Cells[5].Value="读取失败";
+        } finally {
+            lookups.Remove(id);work.stop.Dispose();
+            if(!IsDisposed && lookups.Count==0){refresh.Text="刷新全部";refresh.Enabled=!installing;}
+        }
     }
     static string CreateProfile(string label,string note) {
         string id=Guid.NewGuid().ToString("N");
@@ -496,7 +559,7 @@ partial class Desk : Form {
         return id;
     }
     void Add() {
-        using(var f=new Form{Text="添加账号",ClientSize=new Size(470,354),StartPosition=FormStartPosition.CenterParent,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}) {
+        var f=new Form{Text="添加账号",ClientSize=new Size(470,354),StartPosition=FormStartPosition.CenterParent,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}; {
             var box=new TextBox{Bounds=new Rectangle(18,46,434,30),MaxLength=32,TabIndex=0};
             var memo=new TextBox{Bounds=new Rectangle(18,116,434,134),Multiline=true,AcceptsReturn=true,MaxLength=2000,ScrollBars=ScrollBars.Vertical,TabIndex=1};
             var ok=new Button{Text="创建账号配置",Bounds=new Rectangle(310,300,142,38),Enabled=false,TabIndex=2};
@@ -507,34 +570,41 @@ partial class Desk : Form {
                 new Label{Text="备注以明文保存，请勿填写密码或密钥。",Bounds=new Rectangle(18,259,435,30),ForeColor=Color.SlateGray}});
             f.AcceptButton=ok; f.CancelButton=back;
             box.TextChanged+=delegate {ok.Enabled=!string.IsNullOrWhiteSpace(box.Text);};
-            string id=null;
+
             ok.Click+=delegate {
                 if(box.Text.Contains("----")) {MessageBox.Show(f,"只需填写配置名称");return;}
-                try {id=CreateProfile(box.Text,memo.Text);f.DialogResult=DialogResult.OK;}
+                try {
+                    string id=CreateProfile(box.Text,memo.Text);
+                    AddRow(id,box.Text.Trim());
+                    table.CurrentCell=table.Rows[table.Rows.Count-1].Cells[0];
+                    UpdateDashboard();f.Close();
+                    if(authId==null && switchId==null)hint.Text="配置已创建。需要授权时请点击“登录 / 续期”。";
+                }
                 catch(Exception ex){MessageBox.Show(f,"创建失败，请重试。\n"+ex.Message);}
             };
-            StyleDialog(f);
-            if(f.ShowDialog(this)!=DialogResult.OK) return;
-            AddRow(id,box.Text.Trim()); table.CurrentCell=table.Rows[table.Rows.Count-1].Cells[0];
-            UpdateDashboard();
-            hint.Text="配置已创建。需要授权时请点击“登录 / 续期”。";
+            ShowEditor(f,"add");
         }
     }
     async void Auth(string action) {
         string id=Selected;
         if(id==Active() || id=="default") {MessageBox.Show("为保护当前及原始账号，请在桌面端续期当前账号。");return;}
         if(action=="logout" && MessageBox.Show("退出该配置？本地会话和配置仍会保留。","退出账号",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
-        actions.Enabled=false;
+        if(authId!=null || Busy(id) || installing){MessageBox.Show(this,"当前有登录或退出操作，请稍后重试。");return;}
+        var row=table.CurrentRow;
+        authId=id;UpdateDashboard();
         try {
+            await StopLookup(id);
+            if(IsDisposed)return;
             if(action=="login") {
                 bool normal=normalLogin.Checked;
                 normalLogin.Visible=false;
                 hint.Text="正在准备登录…";
-                var row=table.CurrentRow;
+
                 var email=await BrowserLogin(id,normal);
                 if(email==null || IsDisposed || cancel.Task.IsCompleted) return;
                 hint.Text="登录成功，请核对账单日期。";
-                bool opened=OpenBilling(normal);
+                bool opened=await Task.Run(()=>OpenBilling(normal));
+                if(IsDisposed)return;
                 if(!email.Contains("@")) {
                     MessageBox.Show(this,"登录成功，但暂未读到邮箱。请刷新后点击对应账号的 Plus 日期填写。");
                     return;
@@ -545,19 +615,22 @@ partial class Desk : Form {
                 return;
             }
             hint.Text="正在退出…";
-            using(var p=Process.Start(StartInfo(id,action,false))) {
+            using(var p=await Task.Run(()=>Process.Start(StartInfo(id,action,false)))) {
                 await Task.Run(()=>p.WaitForExit());
-                if(p.ExitCode!=0) MessageBox.Show("操作未完成，请检查登录终端或重试。");
+                if(!IsDisposed && p.ExitCode!=0) MessageBox.Show("操作未完成，请检查登录终端或重试。");
             }
         } catch(Exception e) {MessageBox.Show(e.Message);}
-        finally {cancel=null; if(!IsDisposed){cancelLogin.Visible=false; normalLogin.Visible=true; RefreshAll();}}
+        finally {cancel=null;authId=null;if(!IsDisposed){cancelLogin.Visible=false;normalLogin.Visible=true;if(switchId==null)hint.Text="";UpdateDashboard();QueueLookup(row);}}
     }
     void RemoveProfile() {
         string id=Selected;
+        if(Busy(id) || installing)return;
         if(id=="default" || id==Active()) throw new Exception("无法移除默认或正在使用的配置，请先切换。");
         if((string)table.CurrentRow.Cells[1].Tag!="未登录") throw new Exception("请先退出该账号并刷新。");
         if(MessageBox.Show("从列表移除该配置？本地历史记录仍会保留。","移除配置",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
         File.WriteAllText(Path.Combine(Profile(id),"removed"),"");
+        Lookup pendingLookup;
+        if(lookups.TryGetValue(id,out pendingLookup))pendingLookup.stop.Cancel();
         table.Rows.Remove(table.CurrentRow);
         UpdateDashboard();
     }
@@ -600,21 +673,24 @@ partial class Desk : Form {
     async void SwitchDesktop() {
         string id=Selected;
         string label=table.CurrentRow.Cells[0].Tag.ToString();
-        actions.Enabled=table.Enabled=false;
+        if(switchId!=null || Busy(id) || installing)return;
+        switchId=id;UpdateDashboard();
         try {
-            var info=DesktopInfo(id,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            await Task.WhenAll(StopLookup(id),StopLookup(activeId));
+            if(IsDisposed)return;
+            var info=await Task.Run(()=>DesktopInfo(id,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
             hint.Text="正在检查目标账号…";
             if(!await Task.Run(()=>SignedIn(id))) throw new Exception("目标账号未登录，请先完成登录 / 续期。");
             CheckSwap(id);
             if(IsDisposed) return;
             if(MessageBox.Show(this,"将用「"+label+"」登录并重启桌面版，共用原有本地历史。请先结束任务并关闭 CLI。继续对话时，历史上下文可能发送到新账号所在的工作区。继续吗？","切换桌面账号",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
-            if(DesktopRunning(info.FileName,false)) {
+            if(await Task.Run(()=>DesktopRunning(info.FileName,false))) {
                 hint.Text="等待桌面版退出…";
-                DesktopRunning(info.FileName,true);
+                await Task.Run(()=>DesktopRunning(info.FileName,true));
                 while(true) {
-                    for(int i=0;i<16 && DesktopRunning(info.FileName,false);i++) await Task.Delay(300);
+                    for(int i=0;i<16 && await Task.Run(()=>DesktopRunning(info.FileName,false));i++) await Task.Delay(300);
                     if(IsDisposed) return;
-                    if(!DesktopRunning(info.FileName,false)) break;
+                    if(!await Task.Run(()=>DesktopRunning(info.FileName,false))) break;
                     if(MessageBox.Show(this,"桌面版仍在运行。请从系统托盘彻底退出 Codex / ChatGPT，再点“重试”。","等待退出",MessageBoxButtons.RetryCancel)!=DialogResult.Retry) return;
                 }
             }
@@ -622,7 +698,7 @@ partial class Desk : Form {
             string previous=Active();
             Swap(id);
             try {
-            if(!SignedIn(id)) throw new Exception("切换后的登录状态无效。");
+            if(!await Task.Run(()=>SignedIn(id))) throw new Exception("切换后的登录状态无效。");
             using(var app=Process.Start(info)) {
                 for(int i=0;i<60;i++) {
                     await Task.Delay(500);
@@ -639,7 +715,7 @@ partial class Desk : Form {
                 throw;
             }
         } catch(Exception e) {if(!IsDisposed) MessageBox.Show(this,e.Message,"切换桌面账号");}
-        finally {if(!IsDisposed){actions.Enabled=table.Enabled=true;Mark();}}
+        finally {switchId=null;if(!IsDisposed){Mark();if(currentRow!=null)QueueLookup(currentRow);}}
     }
     static bool SignedIn(string id) {
         using(var p=Process.Start(StartInfo(id,"login status",true))) {
@@ -649,8 +725,50 @@ partial class Desk : Form {
             return p.ExitCode==0;
         }
     }
+    static int ResponsivenessTest(){
+        root=Path.Combine(Path.GetTempPath(),"DeskAsync-"+Guid.NewGuid().ToString("N"));
+        data=Path.Combine(root,"profiles");PrepareData();
+        for(int i=0;i<8;i++)CreateProfile("Sample"+i,"");
+        previewMode=true;Application.EnableVisualStyles();
+        using(var f=new Desk()){
+            f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-6000,-6000);f.ShowInTaskbar=false;
+            f.Show();Application.DoEvents();
+            int running=0,peak=0,calls=0;
+            object gate=new object();
+            f.fetch=async (id,token)=>{
+                lock(gate){calls++;peak=Math.Max(peak,++running);}
+                try {await Task.Delay(400,token);return new Status{name="demo@example.org",plan="Plus",note="OK"};}
+                finally{lock(gate)running--;}
+            };
+            var watch=Stopwatch.StartNew();
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            f.RefreshAll();f.RefreshAll();
+            var row=f.table.Rows[1];f.table.CurrentCell=row.Cells[0];
+            if(!f.add.Enabled || !f.change.Enabled || !f.login.Enabled || !f.more.Enabled || !f.table.Enabled || !f.refresh.Enabled)return 71;
+            f.Add();f.EditNote(row);f.EditDate(row,"demo@example.org",false,true);
+            if(!f.Enabled || f.editors.Count!=3)return 75;
+            foreach(var editor in f.editors.Values.ToArray())editor.Close();
+            SaveNote(row,"edited");
+            f.AddRow(CreateProfile("Added",""),"Added");
+            f.authId=(string)row.Tag;
+            var stop=f.StopLookup(f.authId);
+            f.table.CurrentCell=f.table.Rows[2].Cells[0];
+            if(!f.change.Enabled || !f.add.Enabled)return 72;
+            int ticks=0;
+            using(var timer=new Timer{Interval=30}){
+                timer.Tick+=delegate{ticks++;};timer.Start();
+                while(f.lookups.Count!=0 && watch.ElapsedMilliseconds<6000){Application.DoEvents();System.Threading.Thread.Sleep(5);}
+            }
+
+            if(!stop.IsCompleted || f.lookups.Count!=0 || !f.refresh.Enabled || ticks<5 || peak!=3 || calls>9)return 73;
+            if(ReadNote(f.authId)!="edited" || Value(row,5)=="OK" || Value(f.table.Rows[2],5)!="OK")return 74;
+            File.WriteAllText(Path.Combine(Path.GetTempPath(),"DeskAsyncResult.txt"),"ms="+watch.ElapsedMilliseconds+", peak="+peak+", ticks="+ticks+", calls="+calls);
+        }
+        return 0;
+    }
     [STAThread] static int Main(string[] args) {
         try {
+            if(args.Length==1 && args[0]=="--async-test") return ResponsivenessTest();
             if(args.Length==1 && args[0]=="--tray-test") return TrayTest();
             if(args.Length==1 && args[0]=="--preview") return Preview();
             if(args.Length==1 && args[0]=="--date-test") {
@@ -679,8 +797,9 @@ partial class Desk : Form {
                 File.WriteAllLines(DatePath(address),new[]{"到期","2026-12-24"});
                 using(var form=new Desk()) {
                     var row=form.table.Rows[0];
-                    form.BeginInvokeOnShownForTest();
+                    form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-6000,-6000);
                     form.EditDate(row,address,false,true);
+                    ((Button)form.editors[DatePath(address)].CancelButton).PerformClick();
                     if(!DateText(address).Contains("2026-12-24")) return 23;
                 }
                 return 0;
@@ -789,7 +908,7 @@ partial class Desk : Form {
 #endif
             string email="";
             if(!File.Exists(Path.Combine(root,"original-id.txt")) && Directory.Exists(data) && File.Exists(AuthPath(shared)) && Active()=="default") {
-                email=Query("default").GetAwaiter().GetResult().name;
+                email=Query("default",System.Threading.CancellationToken.None,true).GetAwaiter().GetResult().name;
             }
             PrepareData(email);
             Application.EnableVisualStyles();
@@ -798,20 +917,4 @@ partial class Desk : Form {
             return 0;
         } catch(Exception e) {if(args.Length==0) MessageBox.Show(e.Message);return 1;}
     }
-    void BeginInvokeOnShownForTest() {
-        var handle=Handle;
-        BeginInvoke(new Action(delegate {
-            foreach(Form f in Application.OpenForms)
-                if(f.Owner==this) {f.DialogResult=DialogResult.Cancel;return;}
-        }));
-    }
 }
-
-
-
-
-
-
-
-
-

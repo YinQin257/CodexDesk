@@ -29,10 +29,10 @@ partial class Desk {
         if(!Visible)Show();
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Activate();
-        if(OwnedForms.Length>0)OwnedForms[0].Activate();
+        foreach(var editor in editors.Values)editor.Show();
     }
     void Quit(){
-        if(installing || !Enabled || (!actions.Enabled && !table.Enabled)) {
+        if(installing || !Enabled || switchId!=null) {
             RestoreWindow();return;
         }
         quitting=true;Close();
@@ -57,7 +57,7 @@ partial class Desk {
         Shown+=delegate{tray.Visible=true;wake.Start();periodic.Start();if(!previewMode)CheckUpdate(false);};
         FormClosing+=(s,e)=>{
             if(!quitting && e.CloseReason==CloseReason.UserClosing){
-                e.Cancel=true;Hide();
+                e.Cancel=true;foreach(var editor in editors.Values)editor.Hide();Hide();
                 if(!explained){
                     explained=true;
                     tray.ShowBalloonTip(3000,"Codex Desk 正在后台运行","双击图标恢复窗口，右键选择“退出程序”即可关闭。",ToolTipIcon.Info);
@@ -65,6 +65,7 @@ partial class Desk {
                 return;
             }
             if(cancel!=null)cancel.TrySetResult(true);
+            foreach(var lookup in new System.Collections.Generic.List<Lookup>(lookups.Values))lookup.stop.Cancel();
         };
         FormClosed+=delegate{
             wake.Dispose();periodic.Dispose();signal.Dispose();
@@ -120,7 +121,7 @@ partial class Desk {
         if(available==null || installing || !Enabled)return;
         var release=available;
 #if INSTALLED
-        if(!actions.Enabled){MessageBox.Show(this,"请在当前操作完成后点击顶部更新。");return;}
+        if(!actions.Enabled || switchId!=null || authId!=null){MessageBox.Show(this,"请在当前操作完成后点击顶部更新。");return;}
         if(MessageBox.Show(this,"下载并升级到 "+release.version+"？下载完成后管理器将退出，升级完成后请从开始菜单重新打开。","Codex Desk",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
         installing=true;actions.Enabled=false;versionLink.Text="正在下载更新…";
         try{
