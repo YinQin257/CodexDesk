@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 [assembly:System.Reflection.AssemblyTitle("Codex Desk")]
 [assembly:System.Reflection.AssemblyProduct("Codex Desk")]
-[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
 
 partial class Desk : Form {
     static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexDesk");
@@ -468,7 +468,10 @@ partial class Desk : Form {
         Shown+=delegate {if(!previewMode) RefreshAll();};
         top.Controls.Add(cancelLogin);
         cancelLogin.Click+=delegate {if(cancel!=null) cancel.TrySetResult(true);};
-        if(!previewMode && Environment.GetCommandLineArgs().Length==1) InitTray();
+        if(!previewMode && !consoleMode && Environment.GetCommandLineArgs().Length==1) {
+            InitTray();
+            Shown+=delegate{ListenCommands();};
+        }
     }
     void AddRow(string id,string label) {
         var row=table.Rows[table.Rows.Add(label,"—","—","—","—","待查询")];
@@ -671,9 +674,14 @@ partial class Desk : Form {
         return found;
     }
     async void SwitchDesktop() {
-        string id=Selected;
-        string label=table.CurrentRow.Cells[0].Tag.ToString();
-        if(switchId!=null || Busy(id) || installing)return;
+        try {await SwitchTo(table.CurrentRow,false);}
+        catch(Exception e) {if(!IsDisposed) MessageBox.Show(this,e.Message,"切换桌面账号");}
+    }
+    async Task SwitchTo(DataGridViewRow target,bool fromCommand) {
+        string id=(string)target.Tag;
+        string label=target.Cells[0].Tag.ToString();
+        if(switchId!=null || Busy(id) || installing)throw new Exception("账号操作正在进行，请稍后重试。");
+        if(id==Active())return;
         switchId=id;UpdateDashboard();
         try {
             await Task.WhenAll(StopLookup(id),StopLookup(activeId));
@@ -683,7 +691,7 @@ partial class Desk : Form {
             if(!await Task.Run(()=>SignedIn(id))) throw new Exception("目标账号未登录，请先完成登录 / 续期。");
             CheckSwap(id);
             if(IsDisposed) return;
-            if(MessageBox.Show(this,"将用「"+label+"」登录并重启桌面版，共用原有本地历史。请先结束任务并关闭 CLI。继续对话时，历史上下文可能发送到新账号所在的工作区。继续吗？","切换桌面账号",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
+            if(!fromCommand && MessageBox.Show(this,"将用「"+label+"」登录并重启桌面版，共用原有本地历史。请先结束任务并关闭 CLI。继续对话时，历史上下文可能发送到新账号所在的工作区。继续吗？","切换桌面账号",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
             if(await Task.Run(()=>DesktopRunning(info.FileName,false))) {
                 hint.Text="等待桌面版退出…";
                 await Task.Run(()=>DesktopRunning(info.FileName,true));
@@ -691,6 +699,7 @@ partial class Desk : Form {
                     for(int i=0;i<16 && await Task.Run(()=>DesktopRunning(info.FileName,false));i++) await Task.Delay(300);
                     if(IsDisposed) return;
                     if(!await Task.Run(()=>DesktopRunning(info.FileName,false))) break;
+                    if(fromCommand)throw new Exception("请从托盘彻底退出 Codex 桌面客户端后重试。");
                     if(MessageBox.Show(this,"桌面版仍在运行。请从系统托盘彻底退出 Codex / ChatGPT，再点“重试”。","等待退出",MessageBoxButtons.RetryCancel)!=DialogResult.Retry) return;
                 }
             }
@@ -714,8 +723,7 @@ partial class Desk : Form {
                 if(!DesktopRunning(info.FileName,false)) Swap(previous);
                 throw;
             }
-        } catch(Exception e) {if(!IsDisposed) MessageBox.Show(this,e.Message,"切换桌面账号");}
-        finally {switchId=null;if(!IsDisposed){Mark();if(currentRow!=null)QueueLookup(currentRow);}}
+        } finally {switchId=null;if(!IsDisposed){Mark();if(!consoleMode && currentRow!=null)QueueLookup(currentRow);}}
     }
     static bool SignedIn(string id) {
         using(var p=Process.Start(StartInfo(id,"login status",true))) {
@@ -767,6 +775,9 @@ partial class Desk : Form {
         return 0;
     }
     [STAThread] static int Main(string[] args) {
+#if CLI
+        return CommandMain(args);
+#else
         try {
             if(args.Length==1 && args[0]=="--async-test") return ResponsivenessTest();
             if(args.Length==1 && args[0]=="--tray-test") return TrayTest();
@@ -916,5 +927,6 @@ partial class Desk : Form {
             }
             return 0;
         } catch(Exception e) {if(args.Length==0) MessageBox.Show(e.Message);return 1;}
+#endif
     }
 }

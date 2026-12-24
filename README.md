@@ -1,8 +1,27 @@
-# Codex Desk 1.2.1
+# Codex Desk 1.3.0
 
 Windows 上的第三方 Codex 桌面账号管理器。集中查看各账号的剩余额度和重置时间，记录订阅日期，并在切换账号时保留本地会话目录。
 
 [最新公开版](https://github.com/YinQin257/CodexDesk/releases/latest) · [查看发布记录](https://github.com/YinQin257/CodexDesk/releases)
+
+## 命令行
+
+安装版升级后请新开终端。便携版在程序目录运行时，请把下面的 codexdesk-cli 换成 .\codexdesk-cli.exe。首次安装请先启动一次管理器，完成便携资料迁移选择。同一份资料既可独立使用命令行，也可在托盘运行期间操作。
+
+```powershell
+codexdesk-cli list
+codexdesk-cli current --json
+codexdesk-cli add "工作账号" --note "项目组" --login
+codexdesk-cli login "工作账号" --normal
+codexdesk-cli switch "工作账号"
+codexdesk-cli switch default --yes
+```
+
+- list 和 current 显示配置 ID、名称、缓存邮箱及当前标记，均支持 --json 数组输出。不查询实时额度。
+- add 默认只创建配置。加 --login 立即打开官方授权页。取消或登录失败时保留配置，之后用 login 重试。默认用 Edge 无痕窗口，--normal 使用系统默认浏览器。命令行登录不会弹出填日期窗口。
+- login 和 switch 按 ID、配置名或上次登录邮箱匹配。重名时请使用 ID。当前和原始账号在桌面应用中登录。
+- switch 会重启桌面客户端，执行前请保存任务。默认在终端确认，--yes 表示已同意重启及复用本机历史。后续对话可能将历史上下文发送给新账号。切换到当前账号不会重启。
+- 成功返回 0，错误返回 1，取消切换返回 2。命令参数可能出现在历史记录中，请勿传入密码、密钥或敏感备注。
 
 ## 托盘与更新
 
@@ -14,7 +33,7 @@ Windows 上的第三方 Codex 桌面账号管理器。集中查看各账号的�
 
 ## Windows 安装版
 
-双击 CodexDesk-1.2.1.msi，按提示为当前用户安装。请先从托盘退出便携版管理器，再从开始菜单打开 Codex Desk。安装版与便携版不能同时打开。需要 Windows 10/11、.NET Framework 4.8 和单独安装的 Codex 桌面应用。
+双击 CodexDesk-1.3.0.msi，按提示为当前用户安装。请先从托盘退出便携版管理器，再从开始菜单打开 Codex Desk。安装版与便携版不能同时打开。需要 Windows 10/11、.NET Framework 4.8 和单独安装的 Codex 桌面应用。
 
 首次打开选择“是”，选中原便携版目录里的 Data 文件夹。程序只复制配置名称、缓存邮箱、备注、移除标记和手填日期。资料保存在 %LOCALAPPDATA%\CodexDesk\Profiles，后续编辑不会写回便携目录。若选择“否”，程序仅初始化本机资料。同一台电脑的登录状态和活动账号仍由两个版本共用。换电脑需要重新授权。
 

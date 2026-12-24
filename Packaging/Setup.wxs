@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" UpgradeCode="42597563-5299-4B17-BBBC-B51F63B4F30E"
-           Name="Codex Desk" Manufacturer="Codex Desk" Language="2052" Codepage="936" Version="1.2.1">
+           Name="Codex Desk" Manufacturer="Codex Desk" Language="2052" Codepage="936" Version="1.3.0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" SummaryCodepage="936"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 Codex Desk。"/>
     <MediaTemplate EmbedCab="yes"/>
@@ -13,6 +13,11 @@
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsDir" Name="Programs">
           <Directory Id="INSTALLDIR" Name="CodexDesk">
+            <Component Id="ConsoleTool" Guid="1966B8BE-BF19-4111-B847-8B3B032F0F09">
+              <File Id="CliExe" Source="$(var.Stage)\codexdesk-cli.exe"/>
+              <Environment Id="CliPath" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" Permanent="no" System="no"/>
+              <RegistryValue Root="HKCU" Key="Software\CodexDesk" Name="CLI" Type="integer" Value="1" KeyPath="yes"/>
+            </Component>
             <Component Id="App" Guid="05F2BCDA-3736-41EE-A662-80C1600543A8">
               <File Id="MainExe" Source="$(var.Stage)\CodexDesk.exe"/>
               <RegistryValue Root="HKCU" Key="Software\CodexDesk" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
@@ -29,7 +34,7 @@
       </Directory>
     </Directory>
     <Feature Id="Complete" Title="Codex Desk" Level="1">
-      <ComponentRef Id="App"/><ComponentRef Id="Menu"/>
+      <ComponentRef Id="ConsoleTool"/><ComponentRef Id="App"/><ComponentRef Id="Menu"/>
     </Feature>
     <Binary Id="Logo" SourceFile="CodexDesk.ico"/>
     <UI>
@@ -39,7 +44,7 @@
       <Dialog Id="DeskWelcome" Width="335" Height="173" Title="安装 Codex Desk">
         <Control Id="Icon" Type="Icon" IconSize="48" X="14" Y="13" Width="47" Height="48" Text="Logo"/>
         <Control Id="Title" Type="Text" X="66" Y="18" Width="250" Height="22" Text="{\Heading}Codex Desk"/>
-        <Control Id="Caption" Type="Text" X="66" Y="43" Width="250" Height="19" Text="账号切换与额度管理  ·  1.2.1"/>
+        <Control Id="Caption" Type="Text" X="66" Y="43" Width="250" Height="19" Text="账号切换与额度管理  ·  1.3.0"/>
         <Control Id="Info" Type="Text" X="20" Y="77" Width="295" Height="45" Text="仅为当前用户安装。安装完成后，从开始菜单打开 Codex Desk。首次启动时可选择便携版 Data 文件夹，复制已有资料。"/>
         <Control Id="Line" Type="Line" X="0" Y="128" Width="335" Height="1"/>
         <Control Id="Install" Type="PushButton" X="174" Y="139" Width="67" Height="22" Default="yes" Text="安装">
